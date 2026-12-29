@@ -9,6 +9,7 @@ import ConfirmationModal, {
 } from "./ConfirmationModal";
 import HistoryModal from "./HistoryModal";
 import { ModalID } from "./ids";
+import LaterModal from "./LaterModal";
 import RecurringTasksModal from "./RecurringTasksModal";
 import SelectTasksModal from "./SelectTasksModal";
 import SettingsModal from "./Settings";
@@ -22,6 +23,7 @@ export type ActiveModal =
   | { id: ModalID.SETTINGS_MODAL }
   | { id: ModalID.RECURRING_TASKS_MODAL }
   | { id: ModalID.HISTORY_MODAL }
+  | { id: ModalID.LATER_MODAL }
   | ({ id: ModalID.CHANGELOG_MODAL } & ChangelogModalProps)
   | ({ id: ModalID.CONFIRMATION_MODAL } & ConfirmationModalProps);
 
@@ -44,6 +46,8 @@ const RenderModal: FC = () => {
                 return <RecurringTasksModal />;
               case ModalID.HISTORY_MODAL:
                 return <HistoryModal />;
+              case ModalID.LATER_MODAL:
+                return <LaterModal />;
               case ModalID.SETTINGS_MODAL:
                 return <SettingsModal />;
               case ModalID.CONFIRMATION_MODAL:

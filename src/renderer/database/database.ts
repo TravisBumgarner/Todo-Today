@@ -1,10 +1,11 @@
 import { Dexie, type Table } from 'dexie'
-import type { TRecurringTask, TTask, TTodoList } from '../types'
+import type { TCheckIn, TRecurringTask, TTask, TTodoList } from '../types'
 
 class MySubClassedDexie extends Dexie {
   tasks!: Table<TTask>
   todoList!: Table<TTodoList>
   recurringTasks!: Table<TRecurringTask>
+  checkIns!: Table<TCheckIn>
 
   constructor() {
     super('todo-today')
@@ -81,6 +82,14 @@ class MySubClassedDexie extends Dexie {
             delete task.subtasks
           })
       })
+
+    // Check-ins for the Later view, indexed by the day they come due.
+    this.version(7).stores({
+      tasks: 'id, title, status, details, type, recurringTaskId',
+      todoList: 'date, processedRecurringTasks',
+      recurringTasks: 'id, title, frequency, status',
+      checkIns: 'id, date',
+    })
   }
 }
 

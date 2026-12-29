@@ -5,7 +5,14 @@ import Tooltip from "./Tooltip";
 import ToggleButton from "@mui/material/ToggleButton";
 import { type Theme, useTheme } from "@mui/material/styles";
 import { useLiveQuery } from "dexie-react-hooks";
-import { type ChangeEvent, useCallback, useMemo, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type KeyboardEvent,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { database } from "../database";
 import { useDebouncedPersist } from "../hooks/useDebouncedPersist";
 import { selectedDateSignal } from "../signals";
@@ -83,11 +90,20 @@ const TodoItem = ({ taskId }: TTodoItem) => {
   }, [taskId]);
 
   const handleTitleChange = useCallback(
-    (event: ChangeEvent<HTMLInputElement>) => {
-      setLocalTitle(event.target.value);
+    (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      // The field wraps, but a title is a single line — a pasted line break
+      // becomes a space.
+      setLocalTitle(event.target.value.replace(/\s*\n\s*/g, " "));
     },
     []
   );
+
+  // Enter finishes the title rather than starting a second line.
+  const handleTitleKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    (event.target as HTMLElement).blur();
+  }, []);
 
   const handleSaveTitle = useCallback(async () => {
     await database.tasks
@@ -126,16 +142,23 @@ const TodoItem = ({ taskId }: TTodoItem) => {
           size="small"
           placeholder="Task"
           value={localTitle}
+          multiline
           onBlur={handleSaveTitle}
           onChange={handleTitleChange}
+          onKeyDown={handleTitleKeyDown}
           sx={{
             flex: 1,
             minWidth: 0,
             "& .MuiOutlinedInput-root": {
               padding: 0,
               pointerEvents: "auto",
+              "&.MuiInputBase-multiline": { padding: 0 },
               "& fieldset": { border: "none" },
-              "& input": {
+              // Multiline so a long title wraps instead of scrolling sideways;
+              // it is still one line of text (see handleTitleKeyDown).
+              "& textarea": {
+                lineHeight: 1.3,
+                overflowWrap: "anywhere",
                 fontSize: `${density.titleSize}px`,
                 fontWeight: 600,
                 textDecoration:

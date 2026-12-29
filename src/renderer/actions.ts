@@ -36,6 +36,10 @@ export const openRecurringTasksModal = () => {
   activeModalSignal.value = { id: ModalID.RECURRING_TASKS_MODAL }
 }
 
+export const openLaterModal = () => {
+  activeModalSignal.value = { id: ModalID.LATER_MODAL }
+}
+
 export const openSettingsModal = () => {
   activeModalSignal.value = { id: ModalID.SETTINGS_MODAL }
 }

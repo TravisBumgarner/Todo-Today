@@ -1,7 +1,7 @@
 import moment from 'moment'
 import { v4 as uuid } from 'uuid'
 import { DATE_ISO_DATE_MOMENT_STRING, EDayOfWeek, ERecurringFrequency, ETaskStatus } from '../types'
-import type { TDateISODate, TRecurringTask, TTask, TTodoList } from '../types'
+import type { TCheckIn, TDateISODate, TRecurringTask, TTask, TTodoList } from '../types'
 import database from './database'
 
 export const getTodoList = async (date: TDateISODate) => {
@@ -185,4 +185,47 @@ export const processRecurringTasksForToday = async (recurringTaskId?: string) =>
   if (!recurringTaskId) {
     await database.todoList.where('date').equals(today).modify({ processedRecurringTasks: true })
   }
+}
+
+/** Every check-in, soonest first. */
+export const getCheckIns = async () => {
+  return await database.checkIns.orderBy('date').toArray()
+}
+
+/** Check-ins whose day has arrived (or passed), oldest first. */
+export const getDueCheckIns = async (today: TDateISODate) => {
+  return await database.checkIns.where('date').belowOrEqual(today).sortBy('date')
+}
+
+export const addCheckIn = async (checkIn: Omit<TCheckIn, 'id'>) => {
+  await database.checkIns.add({ ...checkIn, id: uuid() })
+}
+
+export const updateCheckIn = async (id: string, changes: Partial<Omit<TCheckIn, 'id'>>) => {
+  await database.checkIns.update(id, changes)
+}
+
+export const deleteCheckIn = async (id: string) => {
+  await database.checkIns.delete(id)
+}
+
+/**
+ * A check-in whose time has come becomes a real task on that day's list, with
+ * its note carried over as the task's details. The check-in itself is done.
+ */
+export const convertCheckInToTask = async (id: string, date: TDateISODate) => {
+  const checkIn = await database.checkIns.get(id)
+  if (!checkIn) return
+
+  const task: TTask = {
+    id: uuid(),
+    title: checkIn.title,
+    status: ETaskStatus.NEW,
+    // The note is written in the same editor as task details, so it moves over as is.
+    details: checkIn.note,
+    type: 'regular',
+  }
+  await addTask(task)
+  await addTaskToTodoList(date, task.id)
+  await deleteCheckIn(id)
 }
