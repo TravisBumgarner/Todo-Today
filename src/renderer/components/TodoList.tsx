@@ -7,7 +7,9 @@ import {
   ButtonGroup,
   IconButton,
   type SxProps,
+  Typography,
 } from "@mui/material";
+import type { Theme } from "@mui/material/styles";
 import { useSignals } from "@preact/signals-react/runtime";
 import Tooltip from "./Tooltip";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -20,17 +22,20 @@ import {
   goToPreviousDay,
   goToToday,
   openHistoryModal,
+  openLaterModal,
   openNewTaskModal,
   openRecurringTasksModal,
   openSelectTasksModal,
   openSettingsModal,
 } from "../actions";
+import { todayKey } from "../checkIns";
 import { database, queries } from "../database";
 import { MOD } from "../hooks/useKeyboardShortcuts";
 import { selectedDateSignal } from "../signals";
 import { SPACING } from "../styles/consts";
 import { ETaskStatus } from "../types";
 import { formatDateDisplayString } from "../utilities";
+import CheckInRow, { overdueInk } from "./CheckInRow";
 import EmptyTodoList from "./EmptyTodoList";
 import TodoItem from "./TodoItem";
 
@@ -70,6 +75,12 @@ const TodoList = () => {
     return sortedTaskIds
   }, [selectedDateSignal.value], [] as string[]);
 
+  // Check-ins whose day has come. They belong to *today*, so they only show
+  // while today's list is the one on screen.
+  const today = todayKey();
+  const dueCheckIns = useLiveQuery(() => queries.getDueCheckIns(today), [today], []);
+  const showDueCheckIns = dueCheckIns.length > 0 && selectedDateSignal.value === today;
+
   const onReorder = useCallback(async (newTaskIds: string[]) => {
     await queries.reorderTasks(selectedDateSignal.value, newTaskIds);
   }, []);
@@ -104,6 +115,16 @@ const TodoList = () => {
           <Tooltip title={`Manage Recurring (${MOD}M)`}>
             <Button variant="outlined" onClick={openRecurringTasksModal}>
               Recurring
+            </Button>
+          </Tooltip>
+          <Tooltip title={`Later (${MOD}L)`}>
+            <Button variant="outlined" onClick={openLaterModal}>
+              Later
+              {dueCheckIns.length > 0 && (
+                <Box component="span" sx={dueBadgeCSS}>
+                  {dueCheckIns.length}
+                </Box>
+              )}
             </Button>
           </Tooltip>
         </Box>
@@ -149,6 +170,19 @@ const TodoList = () => {
           padding: SPACING.TINY.PX,
         }}
       >
+        {showDueCheckIns && (
+          <Box sx={{ marginBottom: SPACING.SMALL.PX }}>
+            <Typography sx={dueLabelCSS}>Time to check on</Typography>
+            {dueCheckIns.map((checkIn) => (
+              <CheckInRow
+                key={checkIn.id}
+                checkIn={checkIn}
+                today={today}
+                doLabel="Add to today"
+              />
+            ))}
+          </Box>
+        )}
         {taskIds.length === 0 && <EmptyTodoList />}
         {taskIds.length > 0 && (
           <Reorder.Group
@@ -196,6 +230,27 @@ export const buttonWrapperCSS: SxProps = {
   marginBottom: SPACING.SMALL.PX,
   alignItems: "center",
 };
+
+const dueBadgeCSS: SxProps<Theme> = (theme) => ({
+  marginLeft: "6px",
+  padding: "0 6px",
+  borderRadius: "999px",
+  fontFamily: theme.app.fontMeta,
+  fontSize: "11px",
+  fontWeight: 700,
+  lineHeight: "16px",
+  bgcolor: "primary.main",
+  color: "primary.contrastText",
+});
+
+const dueLabelCSS: SxProps<Theme> = (theme) => ({
+  fontSize: "12px",
+  fontWeight: 700,
+  textTransform: theme.app.labelTransform,
+  letterSpacing: theme.app.labelSpacing,
+  margin: `0 0 ${SPACING.TINY.PX} 2px`,
+  color: overdueInk(theme),
+});
 
 // In a ButtonGroup the middle button's side borders overlap its neighbors, so
 // on hover we raise it above them (zIndex) and force all four borders to the

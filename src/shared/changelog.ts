@@ -8,6 +8,26 @@ export interface ChangelogEntry {
 }
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.6.0',
+    date: '2026-12-29',
+    changes: [
+      {
+        category: 'New',
+        description:
+          'Later (⌘L): a place for things to check on in the future, like "is this unblocked yet?" in 3 weeks. When the day comes it shows above your list to add to today, snooze or dismiss',
+      },
+      {
+        category: 'New',
+        description:
+          'Code in task details: wrap text in backticks for inline code, or type three backticks at the start of a line for a code block',
+      },
+      {
+        category: 'Improved',
+        description: 'Long task titles now wrap onto extra lines instead of being cut off',
+      },
+    ],
+  },
+  {
     version: '4.5.0',
     date: '2026-11-16',
     changes: [

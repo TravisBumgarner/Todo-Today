@@ -5,6 +5,7 @@ import {
   goToPreviousDay,
   goToToday,
   openHistoryModal,
+  openLaterModal,
   openNewTaskModal,
   openRecurringTasksModal,
   openSelectTasksModal,
@@ -44,6 +45,9 @@ export const useKeyboardShortcuts = () => {
           break
         case 'm':
           openRecurringTasksModal()
+          break
+        case 'l':
+          openLaterModal()
           break
         // ⌘Y for history, matching the browsers.
         case 'y':

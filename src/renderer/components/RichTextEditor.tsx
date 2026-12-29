@@ -1,3 +1,4 @@
+import CodeIcon from "@mui/icons-material/Code";
 import FormatBoldIcon from "@mui/icons-material/FormatBold";
 import LinkIcon from "@mui/icons-material/Link";
 import { Box, type SxProps } from "@mui/material";
@@ -94,6 +95,126 @@ const removeCheckbox = (check: Element) => {
   check.parentNode?.removeChild(check);
 };
 
+const placeCaret = (node: Node, offset: number) => {
+  const range = document.createRange();
+  range.setStart(node, offset);
+  range.collapse(true);
+  const sel = window.getSelection();
+  sel?.removeAllRanges();
+  sel?.addRange(range);
+};
+
+/** The nearest element around the caret matching `selector`, inside the editor. */
+const caretAncestor = (root: HTMLElement, selector: string): HTMLElement | null => {
+  const node = window.getSelection()?.anchorNode;
+  if (!node || !root.contains(node)) return null;
+  const el = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
+  const found = el?.closest<HTMLElement>(selector) ?? null;
+  return found && found !== root && root.contains(found) ? found : null;
+};
+
+// --- Code: `inline` spans are <code>, fenced blocks are <pre>. ---
+
+/**
+ * Open a code block on the line whose text node holds the "``" just typed
+ * (ending at `offset`). Built by hand: execCommand("formatBlock") acts on the
+ * line above once the backticks are gone and the line is left empty.
+ */
+const startCodeBlock = (root: HTMLElement, node: Text, offset: number) => {
+  const rest = node.data.slice(offset);
+  const pre = document.createElement("pre");
+  if (rest) pre.textContent = rest;
+  else pre.appendChild(document.createElement("br"));
+
+  // A line that is nothing but this text becomes the block; otherwise the
+  // block takes the text's place within its line.
+  const parent = node.parentElement;
+  const ownsLine =
+    !!parent &&
+    parent !== root &&
+    parent.parentNode === root &&
+    (parent.tagName === "DIV" || parent.tagName === "P") &&
+    Array.from(parent.childNodes).every(
+      (child) => child === node || (child as HTMLElement).tagName === "BR"
+    );
+  if (ownsLine && parent) {
+    parent.replaceWith(pre);
+  } else {
+    const next = node.nextSibling;
+    if (next && (next as HTMLElement).tagName === "BR") next.remove();
+    node.replaceWith(pre);
+  }
+  placeCaret(pre, 0);
+};
+
+/** A code block's text, with the <br>s Chromium may have typed turned back into newlines. */
+const codeBlockText = (pre: HTMLElement) => {
+  const copy = pre.cloneNode(true) as HTMLElement;
+  for (const br of Array.from(copy.querySelectorAll("br"))) br.replaceWith("\n");
+  return copy.textContent ?? "";
+};
+
+/** Whether the caret sits on an empty last line of `pre` — the cue to leave the block. */
+const onEmptyLastLine = (pre: HTMLElement) => {
+  const sel = window.getSelection();
+  if (!sel || !sel.isCollapsed || !sel.anchorNode) return false;
+
+  const after = document.createRange();
+  after.selectNodeContents(pre);
+  after.setStart(sel.anchorNode, sel.anchorOffset);
+  const rest = document.createElement("div");
+  rest.appendChild(after.cloneContents());
+  if (codeBlockText(rest).replace(/\n/g, "") !== "") return false;
+
+  const before = document.createRange();
+  before.selectNodeContents(pre);
+  before.setEnd(sel.anchorNode, sel.anchorOffset);
+  const lead = document.createElement("div");
+  lead.appendChild(before.cloneContents());
+  return codeBlockText(lead).endsWith("\n");
+};
+
+/** Step out of a code block onto a fresh line below it, dropping the blank line that asked. */
+const exitCodeBlock = (pre: HTMLElement) => {
+  const text = codeBlockText(pre).replace(/\n+$/, "");
+  const line = document.createElement("div");
+  line.appendChild(document.createElement("br"));
+  pre.after(line);
+  if (text) pre.textContent = text;
+  else pre.remove();
+  placeCaret(line, 0);
+};
+
+/** Turn a code block back into ordinary lines. */
+const unwrapCodeBlock = (pre: HTMLElement) => {
+  const lines = codeBlockText(pre).replace(/\n+$/, "").split("\n");
+  const blocks = lines.map((text) => {
+    const div = document.createElement("div");
+    if (text) div.textContent = text;
+    else div.appendChild(document.createElement("br"));
+    return div;
+  });
+  pre.replaceWith(...blocks);
+  const last = blocks[blocks.length - 1];
+  placeCaret(last, last.childNodes.length);
+};
+
+const caretIsAtEndOf = (el: HTMLElement) => {
+  const sel = window.getSelection();
+  if (!sel || !sel.isCollapsed || sel.rangeCount === 0) return false;
+  const caret = sel.getRangeAt(0);
+  const inside = document.createRange();
+  inside.selectNodeContents(el);
+  inside.collapse(false);
+  const outside = document.createRange();
+  outside.setStartAfter(el);
+  outside.collapse(true);
+  return (
+    caret.compareBoundaryPoints(Range.START_TO_START, inside) >= 0 &&
+    caret.compareBoundaryPoints(Range.START_TO_START, outside) <= 0
+  );
+};
+
 const normalizeUrl = (url: string) => {
   const t = url.trim();
   if (!t) return "";
@@ -109,6 +230,10 @@ const RichTextEditor = ({ value, onChange, placeholder }: Props) => {
   const lastEmitted = useRef<string | null>(null);
   // True while an IME is mid-word (dead keys, pinyin, etc).
   const composing = useRef(false);
+  // The inline <code> that was just closed. Chromium keeps a caret that sits
+  // right after an inline element inside it, so the next character typed has
+  // to be placed after the element by hand or it would join the code.
+  const justClosedCode = useRef<HTMLElement | null>(null);
   const [pop, setPop] = useState<{
     top: number;
     left: number;
@@ -268,6 +393,86 @@ const RichTextEditor = ({ value, onChange, placeholder }: Props) => {
         else undo();
         return;
       }
+
+      const closedCode = justClosedCode.current;
+      justClosedCode.current = null;
+
+      // Inside a code block the keys mean code things, and none of the
+      // shortcuts below apply — "[]" and "- " are just text there.
+      const pre = caretAncestor(root, "pre");
+      if (pre) {
+        if (e.metaKey || e.ctrlKey) return;
+        if (e.key === "Tab") {
+          e.preventDefault();
+          exec("insertText", "  ");
+          save();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          // A second Enter on an empty last line leaves the block, the way an
+          // empty bullet leaves its list.
+          if (onEmptyLastLine(pre)) exitCodeBlock(pre);
+          else exec("insertLineBreak");
+          save();
+        } else if (e.key === "Backspace" && codeBlockText(pre).replace(/\n/g, "") === "") {
+          e.preventDefault();
+          unwrapCodeBlock(pre);
+          save();
+        }
+        return;
+      }
+
+      // The first character after closing `inline code` goes after it.
+      if (
+        closedCode &&
+        e.key.length === 1 &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        root.contains(closedCode) &&
+        caretIsAtEndOf(closedCode)
+      ) {
+        e.preventDefault();
+        // A trailing plain space would collapse away; Chromium types a
+        // non-breaking one here too.
+        const text = document.createTextNode(e.key === " " ? "\u00A0" : e.key);
+        closedCode.after(text);
+        placeCaret(text, 1);
+        save("type");
+        return;
+      }
+
+      // Code — closing a pair of backticks makes inline code, and a third
+      // backtick at the start of a line opens a code block.
+      if (e.key === "`" && !e.metaKey && !e.ctrlKey && !caretAncestor(root, "code")) {
+        const sel = window.getSelection();
+        const node = sel?.anchorNode;
+        if (sel?.isCollapsed && node?.nodeType === Node.TEXT_NODE) {
+          const before = node.textContent?.slice(0, sel.anchorOffset) ?? "";
+          const open = before.lastIndexOf("`");
+          const content = open === -1 ? "" : before.slice(open + 1);
+
+          if (before === "``") {
+            e.preventDefault();
+            startCodeBlock(root, node as Text, sel.anchorOffset);
+            save();
+            return;
+          }
+          if (content.trim()) {
+            e.preventDefault();
+            const range = sel.getRangeAt(0);
+            range.setStart(node, open);
+            range.deleteContents();
+            const code = document.createElement("code");
+            code.textContent = content;
+            range.insertNode(code);
+            const parent = code.parentNode as Node;
+            placeCaret(parent, Array.prototype.indexOf.call(parent.childNodes, code) + 1);
+            justClosedCode.current = code;
+            save();
+            return;
+          }
+        }
+      }
+
       // Bold — Cmd/Ctrl+B
       if ((e.metaKey || e.ctrlKey) && (e.key === "b" || e.key === "B")) {
         e.preventDefault();
@@ -391,11 +596,18 @@ const RichTextEditor = ({ value, onChange, placeholder }: Props) => {
       e.preventDefault();
 
       const html = e.clipboardData.getData("text/html");
-      if (html) {
+      const plain = e.clipboardData.getData("text/plain");
+      if (caretAncestor(root, "pre, code")) {
+        // Code takes the text as it is — escaped, so its line breaks and any
+        // angle brackets land as characters rather than markup.
+        const holder = document.createElement("div");
+        holder.textContent = plain;
+        exec("insertHTML", holder.innerHTML);
+      } else if (html) {
         exec("insertHTML", sanitizeDetailsHtml(html));
         wrapCheckboxLines(root);
       } else {
-        exec("insertText", e.clipboardData.getData("text/plain"));
+        exec("insertText", plain);
       }
       save();
     },
@@ -410,6 +622,62 @@ const RichTextEditor = ({ value, onChange, placeholder }: Props) => {
       refreshPopover();
     },
     [save, refreshPopover]
+  );
+
+  // Code button: a selection on one line becomes inline code, one that spans
+  // lines becomes a block, and one already in code goes back to plain text.
+  const codeSelection = useCallback(
+    (e: MouseEvent) => {
+      e.preventDefault();
+      const root = ref.current;
+      const sel = window.getSelection();
+      if (!root || !sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+
+      const existing = caretAncestor(root, "pre, code");
+      if (existing?.tagName === "PRE") {
+        unwrapCodeBlock(existing);
+      } else if (existing) {
+        const text = document.createTextNode(existing.textContent ?? "");
+        existing.replaceWith(text);
+        placeCaret(text, text.length);
+      } else {
+        const text = sel.toString().replace(/\n+$/, "");
+        if (!text.trim()) return;
+        const range = sel.getRangeAt(0);
+        range.deleteContents();
+
+        if (text.includes("\n")) {
+          const pre = document.createElement("pre");
+          pre.textContent = text;
+          // A block belongs between lines, not inside whichever one the
+          // selection happened to start in.
+          let line: Node | null = range.startContainer;
+          while (line && line !== root && line.parentNode !== root) line = line.parentNode;
+          if (line && line !== root && line.nodeType === Node.ELEMENT_NODE) {
+            (line as HTMLElement).after(pre);
+          } else {
+            range.insertNode(pre);
+          }
+          // The lines the text came out of are left behind as empty shells.
+          for (const shell of [pre.previousSibling, pre.nextSibling]) {
+            if (shell?.nodeType === Node.ELEMENT_NODE && shell.childNodes.length === 0) {
+              shell.remove();
+            }
+          }
+          placeCaret(pre, pre.childNodes.length);
+        } else {
+          const code = document.createElement("code");
+          code.textContent = text;
+          range.insertNode(code);
+          const parent = code.parentNode as Node;
+          placeCaret(parent, Array.prototype.indexOf.call(parent.childNodes, code) + 1);
+          justClosedCode.current = code;
+        }
+      }
+      save();
+      setPop(null);
+    },
+    [save]
   );
 
   const startLink = useCallback((e: MouseEvent) => {
@@ -553,6 +821,9 @@ const RichTextEditor = ({ value, onChange, placeholder }: Props) => {
               <Box component="button" type="button" onMouseDown={boldSelection} sx={popBtnSx}>
                 <FormatBoldIcon fontSize="small" />
               </Box>
+              <Box component="button" type="button" onMouseDown={codeSelection} sx={popBtnSx}>
+                <CodeIcon fontSize="small" />
+              </Box>
               <Box component="button" type="button" onMouseDown={startLink} sx={popBtnSx}>
                 <LinkIcon fontSize="small" />
               </Box>
@@ -563,6 +834,8 @@ const RichTextEditor = ({ value, onChange, placeholder }: Props) => {
     </Box>
   );
 };
+
+const CODE_FONT = 'ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace';
 
 const baseEditor = (theme: Theme, interactive = true) => ({
   fontSize: "13px",
@@ -583,6 +856,24 @@ const baseEditor = (theme: Theme, interactive = true) => ({
   "& ul, & ol": { margin: "3px 0", paddingLeft: "18px" },
   "& li": { marginBottom: "1px" },
   "& b, & strong": { fontWeight: 700 },
+
+  // --- `inline code` and code blocks ---
+  "& code, & pre": { fontFamily: CODE_FONT, fontSize: "12px" },
+  "& code": {
+    padding: "1px 4px",
+    borderRadius: "4px",
+    backgroundColor: theme.app.surface2,
+  },
+  "& pre": {
+    margin: "4px 0",
+    padding: "6px 8px",
+    borderRadius: `${Math.min(theme.shape.borderRadius, 6)}px`,
+    backgroundColor: theme.app.surface2,
+    lineHeight: 1.45,
+    whiteSpace: "pre-wrap" as const,
+    tabSize: 2,
+  },
+  "& pre code": { padding: 0, backgroundColor: "transparent" },
 
   // --- "[]" checkboxes ---
   "& .rte-check": {

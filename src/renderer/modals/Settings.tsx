@@ -28,6 +28,7 @@ const copyIndexedDBToObject = async () => {
   const data = {
     tasks: await database.tasks.toArray(),
     todoLists: await database.todoList.toArray(),
+    checkIns: await database.checkIns.toArray(),
   };
   return data;
 };
@@ -89,18 +90,21 @@ const Settings = () => {
       reader.onload = async function (event) {
         try {
           if (event.target?.result) {
-            const { todoLists, tasks } = JSON.parse(
+            const { todoLists, tasks, checkIns } = JSON.parse(
               event.target.result as string
             );
 
             await Promise.all([
               database.tasks.clear(),
               database.todoList.clear(),
+              database.checkIns.clear(),
             ]);
 
             await Promise.all([
               database.tasks.bulkAdd(tasks),
               database.todoList.bulkAdd(todoLists),
+              // Backups from before the Later view have no check-ins.
+              database.checkIns.bulkAdd(Array.isArray(checkIns) ? checkIns : []),
             ]);
           } else {
             activeModalSignal.value = {

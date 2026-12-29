@@ -91,7 +91,7 @@ export const htmlToPlainText = (html: string) => {
 // The tags and attributes RichTextEditor actually produces. Everything else
 // gets turned into a plain <div> (block-level markup, so pasted paragraphs and
 // table rows keep their line breaks) or unwrapped.
-const ALLOWED_TAGS = new Set(['A', 'B', 'BR', 'DIV', 'EM', 'I', 'LI', 'OL', 'P', 'SPAN', 'STRONG', 'U', 'UL'])
+const ALLOWED_TAGS = new Set(['A', 'B', 'BR', 'CODE', 'DIV', 'EM', 'I', 'LI', 'OL', 'P', 'PRE', 'SPAN', 'STRONG', 'U', 'UL'])
 const BLOCK_TAGS = new Set([
   'ADDRESS',
   'ARTICLE',
@@ -112,7 +112,6 @@ const BLOCK_TAGS = new Set([
   'HEADER',
   'MAIN',
   'NAV',
-  'PRE',
   'SECTION',
   'TABLE',
   'TD',
@@ -128,7 +127,7 @@ const NO_ATTRIBUTES = new Set<string>()
 // would silently do nothing when clicked never survives sanitizing.
 const SAFE_HREF = /^(https?:\/\/|mailto:)/i
 
-const LINE_BLOCKS = new Set(['DIV', 'LI', 'OL', 'P', 'UL'])
+const LINE_BLOCKS = new Set(['DIV', 'LI', 'OL', 'P', 'PRE', 'UL'])
 
 /**
  * Put every checkbox line inside a block element.

@@ -51,3 +51,15 @@ export interface TRecurringTask {
   details: string
   status: ETaskStatus
 }
+
+/**
+ * Something to look at again on a future day — "is X unblocked yet?", "revisit
+ * Y in two months". Not a task: it sits in the Later view until its date, then
+ * turns up above today's list to be added, pushed back or dropped.
+ */
+export interface TCheckIn {
+  id: string
+  title: string
+  note: string
+  date: TDateISODate
+}
